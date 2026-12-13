@@ -1,7 +1,5 @@
 # COVID-19 reporting with SQL Server
 
-**Hanieh Farshi** · Data Analytics & Business Intelligence · [Explore the SQL](covid_analysis.sql)
-
 ## Executive summary
 
 Which countries recorded the most deaths, and which experienced the highest reported mortality relative to population? I built a SQL Server analysis that places both rankings side by side on the same date. It also tracks US case trends, summarizes global reporting and prepares a daily vaccination dataset for a BI dashboard.

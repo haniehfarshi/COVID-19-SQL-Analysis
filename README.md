@@ -1,55 +1,132 @@
-# COVID-19 reporting with SQL Server
+# COVID-19 Cases, Deaths and Vaccinations Using SQL
 
-## Executive summary
+I used SQL Server to explore how reported COVID-19 cases and deaths changed over time, compare countries of different sizes, and track vaccine doses administered across locations.
 
-Which countries recorded the most deaths, and which experienced the highest reported mortality relative to population? I built a SQL Server analysis that places both rankings side by side on the same date. It also tracks US case trends, summarizes global reporting and prepares a daily vaccination dataset for a BI dashboard.
+[View the SQL analysis](covid19_analysis.sql)
 
-## Business problem
+## Business Problem
 
-A team reviewing regional performance needs to distinguish the scale of reported losses from their impact relative to population. A single leaderboard can obscure that difference. Vaccination reports present a similar challenge because one person can receive several doses.
+Imagine you're preparing a weekly briefing for a public health reporting team. One country leads the case count, but it also has a much larger population than its neighbours. Would it still lead if the team compared cases per 100 residents?
 
-## Results and interpretation
+To help the team interpret the numbers, I explored five questions.
 
-A worked example illustrates how the choice of metric changes the ranking. **These figures are synthetic.** The repository contains the analysis code without the underlying data extract or verified country results.
+- How did reported cases and deaths change over time in the United States?
+- Which countries recorded the most cases relative to their population, and on which dates?
+- Which countries recorded the highest cumulative death counts? Which country-level count was highest within each continent?
+- How many new cases and deaths were reported globally each day and across the full reporting period?
+- How did vaccine doses accumulate over time relative to each location’s population?
 
-| Example location | Population | Reported deaths | Deaths per 100,000 | Rank by count | Rank by rate |
-|---|---:|---:|---:|---:|---:|
-| A | 1,000,000 | 500 | 50 | 1 | 2 |
-| B | 100,000 | 100 | 100 | 2 | 1 |
+## Dataset
 
-A recorded five times as many deaths. B recorded twice as many deaths per 100,000 residents. A report sorted only by count would put B second and hide its higher rate.
+The analysis uses two tables in the `PortfolioProject2026` database. I joined them using both `location` and `date` so that each vaccination record lines up with the population for the same place and day.
 
-## Analytical questions and methodology
-
-| Question | SQL approach | Interpretation |
+| Table | Columns | What they describe |
 |---|---|---|
-| How did US outcomes change over time? | Divide cumulative deaths by reported cases and cases by population. | Repeat infections can count more than once. |
-| Which locations rank highest? | Use three window rankings on one reporting date. | The comparison includes locations with a positive population and a row on that date. |
-| How complete are continent totals? | Sum each location once and compare contributing locations with all locations in the extract. | Missing reports can depress totals. |
-| What changed globally? | Aggregate daily changes with grouping sets for daily and full-period results. | Reporting delays mean same-day deaths and cases can refer to different groups. |
-| How did vaccine delivery progress? | Join on location and date, then accumulate daily doses separately for each location. | Doses per 100 can exceed 100. Missing daily reports can understate the running sum. |
+| Both tables | `location`, `date` | Reporting location and observation date |
+| `CovidDeaths` | `continent`, `population` | Geographic grouping and population size |
+| `CovidDeaths` | `new_cases`, `total_cases` | Daily and cumulative reported cases |
+| `CovidDeaths` | `new_deaths`, `total_deaths` | Daily and cumulative reported deaths |
+| `CovidVaccinations` | `new_vaccinations` | Vaccine doses administered each day |
 
-## Reporting recommendations
+The raw tables are outside this repository. The source, extraction date and reporting period still need to be documented for reproducibility.
 
-- Show counts and rates together. Include population and reporting date in the tooltip so readers can explain ranking changes.
-- Check the contributor counts before sharing a continent comparison. If the last day is incomplete, select an earlier common date and rerun the rankings.
-- Use doses per 100 to track delivery volume. To measure first-dose coverage, obtain a cumulative count of distinct people vaccinated and divide by population.
+## Project Workflow
 
-## SQL skills
+1. Inspect the records in location and date order.
+2. Select the case, death and population fields needed for comparison.
+3. Calculate ratios for the US time series and compare country-level observations.
+4. Aggregate daily reports to produce global daily and full-period totals.
+5. Join vaccination records and calculate a running total for each location.
+6. Prepare a SQL view for future dashboard development.
 
-T-SQL · joins · common table expressions · temporary tables · unique indexes · window functions · grouping sets · reusable views
+## Exploratory Data Analysis
 
-## Run the analysis
+### How did reported cases and deaths change in the US?
 
-1. In SQL Server 2016 SP1 or later, import the two tables below into a development database. Use one row per location and calendar date, typed dates, whole-number counts and SQL NULL for missing values. Aggregate regions should have a blank or NULL continent.
-2. Open [covid_analysis.sql](covid_analysis.sql) in SQL Server Management Studio. Change the opening database name if needed. Run sections 1–6 together. If a unique index fails, resolve duplicate keys before interpreting any results.
-3. Review the date range and reporting completeness. Adjust `@as_of` for a historical comparison. The optional final batch creates or updates `dbo.vw_CovidDoseTrends` for dashboard use.
+I calculated two measures from cumulative reported cases. Each answers a different question.
 
-| Input table | Required columns |
+| Measure | Calculation | How to read it |
+|---|---|---|
+| Reported case fatality ratio | Total deaths ÷ total cases × 100 | Reported deaths per 100 reported cases |
+| Cases per 100 residents | Total cases ÷ population × 100 | Reported case volume relative to population size |
+
+A person can have more than one reported infection. Cases per 100 residents can therefore exceed 100. The original US queries use `LIKE '%states%'`, so the matching location names should be checked before presenting the series as US-only.
+
+### Which locations recorded the highest counts?
+
+I sorted case figures relative to population and used `MAX()` to find the highest cumulative death counts. The grouping determines what each row represents.
+
+| Grouping | What one result row represents |
 |---|---|
-| `dbo.CovidDeaths` | continent, location, date, population, total_cases, new_cases, total_deaths, new_deaths |
-| `dbo.CovidVaccinations` | location, date, new_vaccinations |
+| Location, date and population | Cases per 100 residents for one location on one date. A location can appear several times. |
+| Location | The highest cumulative death count recorded for that location across all dates. |
+| Continent | The largest individual location’s cumulative death count observed within that continent. A continent-wide total requires adding location counts for a common date. |
 
-## Next steps
+### How did global reporting change over time?
 
-Document the source and extract date, reconcile global totals against the source, then publish a dated results table and a Power BI dashboard with a count/rate toggle.
+I summed `new_cases` and `new_deaths` by date, then repeated the calculation across the full period. Adding daily changes avoids counting earlier cases again each time they appear in a cumulative total.
+
+For these queries, I filtered on `continent IS NOT NULL` to exclude aggregate rows where the continent field is missing. The daily death-to-case ratio compares reports received on the same day. Deaths reported that day may relate to cases recorded weeks earlier.
+
+### How did vaccine delivery progress?
+
+I used a window function to keep each daily observation visible while calculating the running total for its location.
+
+```sql
+SUM(CONVERT(int, vac.new_vaccinations)) OVER (
+    PARTITION BY dea.location
+    ORDER BY dea.location, dea.date
+) AS RollingPeopleVaccinated
+```
+
+`PARTITION BY` restarts the calculation for each location. Ordering by date adds each day’s doses to the previous total. The inner join includes only dates present in both tables.
+
+I used a common table expression (CTE) and a temporary table to reuse the running total in a second calculation. The view makes the daily figures and running total available for visualisation.
+
+**How to interpret the result**  
+The original alias `RollingPeopleVaccinated` counts doses. Someone receiving two doses contributes twice. Dividing this total by population and multiplying by 100 gives doses per 100 residents. First-dose coverage would require a count of distinct people who received at least one dose.
+
+## Results and Business Recommendations
+
+The script produces the following outputs. Country rankings and numerical findings still need to be verified against the source tables.
+
+| Output | Recommendation for the reporting team |
+|---|---|
+| US case and death time series | Plot both ratios separately and label each denominator so readers know which population is being compared. |
+| Country and continent comparisons | Show the observation date next to each value. Use a common date for a country leaderboard and label the continent measure as a maximum. |
+| Daily and full-period global totals | Use daily changes to investigate spikes and period totals to summarize overall reporting volume. |
+| Cumulative vaccine doses | Track delivery in doses per 100 residents. Use a separate indicator for the share of people vaccinated. |
+
+## Technologies and SQL Skills
+
+- **Microsoft SQL Server and SQL Server Management Studio (SSMS)** for querying and reporting
+- **T-SQL** for filtering, grouping, sorting, rounding and converting data types
+- **Inner joins and window functions** for combining datasets and calculating running totals
+- **CTEs, temporary tables and views** for reusing calculations and preparing dashboard data
+
+## Repository Structure
+
+| File | Purpose |
+|---|---|
+| [README.md](README.md) | Business questions, methodology and interpretation |
+| [covid19_analysis.sql](covid19_analysis.sql) | Original SQL queries and vaccination view |
+
+## How to Run the Project
+
+1. Download [covid19_analysis.sql](covid19_analysis.sql) and open it in SSMS.
+2. Import the two tables described above into the `dbo` schema of `PortfolioProject2026`, or adjust the database references to match your environment.
+3. Select the target database. Run each query block separately, including the CTE with its following `SELECT`. Keep the temporary table statements in the same session.
+4. Run the final `CREATE VIEW` statement as a separate batch if you have permission and the view does not already exist.
+
+Before interpreting percentages, check that the inputs support decimal division and that denominators are greater than zero. The original queries can truncate fractions with integer inputs or fail on zero denominators.
+
+## Future Improvements
+
+- Validate location and date combinations before joining the tables and investigate missing reporting days.
+- Standardize the location filters across the vaccination queries and protect percentage calculations against division by zero.
+- Compare countries on the same date and calculate continent totals by summing one record per location.
+- Publish verified results and build a Power BI dashboard with country filters, trend lines and a choice between counts and population-adjusted rates.
+
+## Key Takeaway
+
+The most important reporting decision in this project is choosing what to count. Daily cases can be added across dates, cumulative cases already include earlier reports, and vaccine doses can count the same person more than once. Those distinctions determine which questions a dashboard can answer.

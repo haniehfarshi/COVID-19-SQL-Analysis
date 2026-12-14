@@ -28,7 +28,13 @@ The analysis uses two tables in the `PortfolioProject2026` database. I joined th
 | `CovidDeaths` | `new_deaths`, `total_deaths` | Daily and cumulative reported deaths |
 | `CovidVaccinations` | `new_vaccinations` | Vaccine doses administered each day |
 
-The raw tables are outside this repository. The source, extraction date and reporting period still need to be documented for reproducibility.
+The source files are a deaths CSV (85,171 rows, 26 columns) and a vaccination workbook (1,048,575 data rows, 37 columns). Both cover January 1, 2020 through April 30, 2021. The original publisher and extraction date are unconfirmed. The raw files are outside this repository.
+
+### Why the join needs a data quality check
+
+The deaths file has one record per location and date. The vaccination workbook repeats each pair 12 or 13 times. I checked all 85,171 distinct pairs against the deaths file. The repeated values agreed for `new_vaccinations`, `total_vaccinations` and `people_vaccinated`.
+
+Joining the unfiltered workbook to the 81,060 death records with a nonblank continent produces **997,632 rows**. That inflates the sum of reported daily doses from 946,855,135 to 11,652,035,278. The original SQL assumes unique inputs. Remove repeated pairs before importing vaccination data.
 
 ## Project Workflow
 
@@ -88,7 +94,19 @@ The original alias `RollingPeopleVaccinated` counts doses. Someone receiving two
 
 ## Results and Business Recommendations
 
-The script produces the following outputs. Country rankings and numerical findings still need to be verified against the source tables.
+I independently calculated the following results from the files using decimal arithmetic. The global figures sum daily changes across 210 locations with a nonblank continent. They describe this historical extract.
+
+| Measure | Result |
+|---|---:|
+| Reported new cases summed over the period | 150,574,977 |
+| Reported new deaths summed over the period | 3,180,206 |
+| Reported deaths per 100 reported cases | 2.11 |
+| Highest recorded cumulative deaths by location | United States (576,232), Brazil (403,781), Mexico (216,907) |
+
+**US vaccination reporting on April 30, 2021**  
+The cumulative fields show 240,159,677 doses and 144,894,586 people with at least one dose. Summing the available daily dose records after deduplication gives 227,590,819 doses. The difference of 12,568,858 shows why a dashboard should reconcile its running total with the source cumulative field before publication.
+
+### Reporting recommendations
 
 | Output | Recommendation for the reporting team |
 |---|---|
@@ -114,7 +132,7 @@ The script produces the following outputs. Country rankings and numerical findin
 ## How to Run the Project
 
 1. Download [covid19_analysis.sql](covid19_analysis.sql) and open it in SSMS.
-2. Import the two tables described above into the `dbo` schema of `PortfolioProject2026`, or adjust the database references to match your environment.
+2. Keep one vaccination row per location and date after checking for conflicts. Import blank continent values as SQL NULL. Import the two tables described above into the `dbo` schema of `PortfolioProject2026`, or adjust the database references to match your environment.
 3. Select the target database. Run each query block separately, including the CTE with its following `SELECT`. Keep the temporary table statements in the same session.
 4. Run the final `CREATE VIEW` statement as a separate batch if you have permission and the view does not already exist.
 
@@ -125,7 +143,7 @@ Before interpreting percentages, check that the inputs support decimal division 
 - Validate location and date combinations before joining the tables and investigate missing reporting days.
 - Standardize the location filters across the vaccination queries and protect percentage calculations against division by zero.
 - Compare countries on the same date and calculate continent totals by summing one record per location.
-- Publish verified results and build a Power BI dashboard with country filters, trend lines and a choice between counts and population-adjusted rates.
+- Build a Power BI dashboard with country filters, trend lines and a choice between counts and population-adjusted rates.
 
 ## Key Takeaway
 
